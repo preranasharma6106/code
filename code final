@@ -1,0 +1,125 @@
+mport streamlit as st
+from groq import Groq
+import pytesseract
+from pdf2image import convert_from_bytes
+import re
+import plotly.graph_objects as go
+import time
+
+# CONFIG
+st.set_page_config(page_title="Gram Finance", layout="wide")
+
+# STYLE
+st.markdown("""
+<style>
+body {
+    background: linear-gradient(135deg, #0f172a, #020617);
+    color: white;
+}
+.card {
+    padding: 20px;
+    border-radius: 16px;
+    background: rgba(255,255,255,0.05);
+    margin-bottom: 20px;
+}
+.center { text-align: center; }
+</style>
+""", unsafe_allow_html=True)
+
+# SETUP
+pytesseract.pytesseract.tesseract_cmd = r"C:\\Program Files\\Tesseract-OCR\\tesseract.exe"
+
+# 🔥 PUT YOUR KEY HERE
+client = Groq(api_key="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")
+
+# FUNCTIONS
+def extract_text(pdf_file):
+    images = convert_from_bytes(pdf_file.read())
+    text = ""
+    for img in images:
+        text += pytesseract.image_to_string(img) + "\n"
+    return text
+
+def analyze_text(text):
+    response = client.chat.completions.create(
+        model="llama-3.3-70b-versatile",
+        messages=[{
+            "role": "user",
+            "content": f"""
+Analyze this financial document and return:
+
+Risk Score: XX
+Scam Probability:
+Hidden Charges:
+Risky Clauses:
+Summary:
+Recommendation:
+
+{text[:12000]}
+"""
+        }]
+    )
+    return response.choices[0].message.content
+
+def extract_score(result):
+    match = re.search(r"Risk Score:\s*(\d+)", result)
+    return int(match.group(1)) if match else 50
+
+def risk_gauge(score):
+    fig = go.Figure(go.Indicator(
+        mode="gauge+number",
+        value=score,
+        gauge={
+            'axis': {'range': [0, 100]},
+            'steps': [
+                {'range': [0, 40], 'color': 'green'},
+                {'range': [40, 70], 'color': 'yellow'},
+                {'range': [70, 100], 'color': 'red'}
+            ]
+        }
+    ))
+    fig.update_layout(height=300)
+    st.plotly_chart(fig, use_container_width=True)
+
+# UI
+st.title("💰 Gram Finance")
+file = st.file_uploader("Upload Financial PDF", type=["pdf"])
+
+if file:
+    with st.spinner("Processing..."):
+        st.write("🔍 Reading document...")
+        time.sleep(1)
+
+        text = extract_text(file)
+
+        st.write("⚠️ Detecting risks...")
+        time.sleep(1)
+
+        result = analyze_text(text)
+
+        st.write("🧠 Simplifying...")
+        time.sleep(1)
+
+    score = extract_score(result)
+
+    if score > 70:
+        status = "HIGH RISK"
+        color = "red"
+    elif score > 40:
+        status = "MODERATE RISK"
+        color = "orange"
+    else:
+        status = "SAFE"
+        color = "green"
+
+    st.markdown(f"""
+    <div class="card center">
+        <h1 style="color:{color};">{status}</h1>
+        <h2>{score}% Risk Score</h2>
+    </div>
+    """, unsafe_allow_html=True)
+
+    risk_gauge(score)
+
+    st.subheader("AI Report")
+    st.write(result)
